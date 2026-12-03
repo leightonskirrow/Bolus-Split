@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b6e8a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Bolus">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Bolus Calculator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout: single column tool. Inputs first, dose result pinned beneath, settings last. */
+:root {
+  --bg: #f4f6f8;
+  --surface: #ffffff;
+  --ink: #14202b;
+  --muted: #5b6b79;
+  --line: #d9e0e6;
+  --accent: #0b6e8a;
+  --accent-ink: #ffffff;
+  --warn: #8a5a00;
+  --warn-bg: #fff4d6;
+  --crit: #a12020;
+  --crit-bg: #fde8e8;
+  --font-display: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f171e; --surface: #17222b; --ink: #e8eef3; --muted: #93a4b2; --line: #2a3a47;
+    --accent: #4fb7d3; --accent-ink: #06222b;
+    --warn: #f2c35c; --warn-bg: #3a2f10; --crit: #ff9c9c; --crit-bg: #3d1a1a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f171e; --surface: #17222b; --ink: #e8eef3; --muted: #93a4b2; --line: #2a3a47;
+  --accent: #4fb7d3; --accent-ink: #06222b;
+  --warn: #f2c35c; --warn-bg: #3a2f10; --crit: #ff9c9c; --crit-bg: #3d1a1a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; touch-action: manipulation; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); line-height: 1.45; }
+main { max-width: 560px; margin: 0 auto; padding: max(20px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(40px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); display: flex; flex-direction: column; gap: 16px; }
+header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+h1 { font-size: 1.25rem; margin: 0; font-weight: 600; text-wrap: balance; }
+h2 { font-size: .8rem; margin: 0 0 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 400px) { .grid { grid-template-columns: 1fr; } }
+label { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; color: var(--muted); }
+input[type=number], select {
+  font: 500 1.1rem var(--font-display); color: var(--ink); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 6px; padding: 10px; width: 100%; min-height: 44px;
+}
+input:focus-visible, select:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { font: 500 .85rem var(--font-body); padding: 8px 12px; min-height: 36px; border: 0; background: var(--surface); color: var(--ink); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.result { border-color: var(--accent); border-width: 2px; }
+.dose { display: flex; align-items: baseline; gap: 8px; }
+.dose .n { font: 600 3.4rem/1 var(--font-display); font-variant-numeric: tabular-nums; }
+.stepbtn { font: 600 1.6rem/1 var(--font-display); width: 48px; height: 48px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--accent); cursor: pointer; align-self: center; flex: none; }
+.stepbtn:hover { border-color: var(--accent); }
+.stepbtn:disabled { opacity: .4; cursor: default; }
+.dose { flex-wrap: wrap; }
+.dose .u { font: 500 1.1rem var(--font-display); color: var(--muted); }
+table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: .92rem; }
+td { padding: 6px 0; border-top: 1px solid var(--line); }
+td:last-child { text-align: right; font: 500 .95rem var(--font-display); font-variant-numeric: tabular-nums; }
+td small { display: block; color: var(--muted); font-size: .78rem; }
+.alerts { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.alert { padding: 10px 12px; border-radius: 6px; font-size: .9rem; border-left: 4px solid; }
+.alert.warn { background: var(--warn-bg); color: var(--warn); border-color: var(--warn); }
+.alert.crit { background: var(--crit-bg); color: var(--crit); border-color: var(--crit); }
+details summary { cursor: pointer; font-weight: 600; font-size: .8rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+details .grid { margin-top: 12px; }
+.note { font-size: .78rem; color: var(--muted); margin: 0; }
+.actions { display: flex; gap: 8px; margin-top: 14px; }
+.btn { font: 500 .9rem var(--font-body); padding: 10px 14px; min-height: 44px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; }
+.btn:hover { border-color: var(--accent); }
+[hidden] { display: none !important; }
+.hdr-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+#book-text { width: 100%; font: 400 .8rem var(--font-display); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin-top: 10px; }
+.btn.armed { border-color: var(--crit); color: var(--crit); }
+#book-list { display: flex; flex-direction: column; gap: 12px; }
+.check { flex-direction: row; align-items: center; gap: 10px; color: var(--ink); font-size: .95rem; min-height: 44px; }
+.check input { width: 22px; height: 22px; flex: none; }
+.splitbox { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 4px; display: flex; flex-direction: column; gap: 8px; }
+.pend-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--line); }
+.pend-row strong { font: 600 1.4rem var(--font-display); }
+.pend-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+#pending.due { border-color: var(--crit); border-width: 2px; }
+.modal { position: fixed; inset: 0; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 50; }
+.modal[hidden] { display: none !important; }
+.modal-box { background: var(--surface); color: var(--ink); border: 2px solid var(--crit); border-radius: 12px; padding: 20px; max-width: 420px; width: 100%; }
+.modal-box h2 { color: var(--ink); font-size: 1rem; text-transform: none; letter-spacing: 0; }
+.modal-box .dose .n { font-size: 2.6rem; }
+.modal-box .actions { flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<main id="app">
+  <header>
+    <h1>Bolus Calculator</h1>
+    <div class="hdr-actions">
+    <button class="btn" id="open-book" type="button">Log book</button>
+    <div class="seg" role="group" aria-label="Glucose units">
+      <button id="u-mgdl" type="button" aria-pressed="true">mg/dL</button>
+      <button id="u-mmol" type="button" aria-pressed="false">mmol/L</button>
+    </div>
+    </div>
+  </header>
+
+  <section class="card" aria-labelledby="h-now">
+    <h2 id="h-now">Right now</h2>
+    <div class="grid">
+      <label for="bg">Current glucose <span id="bg-u">(mg/dL)</span>
+        <input id="bg" type="number" inputmode="decimal" min="0" step="any" value="160">
+      </label>
+      <label for="carbs">Carbs to eat (g)
+        <input id="carbs" type="number" inputmode="decimal" min="0" step="any" value="45">
+      </label>
+      <label for="iob">Insulin on board (U), from log
+        <input id="iob" type="number" readonly tabindex="-1" value="0">
+      </label>
+    </div>
+  </section>
+
+  <section class="card" id="pending" hidden aria-live="polite" aria-labelledby="h-pend">
+    <h2 id="h-pend">Remaining dose to give</h2>
+    <div id="pend-list"></div>
+    <p class="note">Check your glucose first. This is the amount planned when you split the dose, not a new calculation.</p>
+  </section>
+
+  <section class="card result" aria-live="polite" aria-labelledby="h-res">
+    <h2 id="h-res">Suggested dose</h2>
+    <div class="dose">
+      <button class="stepbtn" id="dose-minus" type="button" aria-label="Decrease dose by 0.1 units">&minus;</button>
+      <span class="n" id="dose">0.0</span><span class="u">units</span>
+      <button class="stepbtn" id="dose-plus" type="button" aria-label="Increase dose by 0.1 units">+</button>
+    </div>
+    <p class="note" id="adj-note" style="margin-top:8px"></p>
+    <div class="splitbox">
+      <label class="check" for="split-on"><input id="split-on" type="checkbox"> Split this dose</label>
+      <div id="split-fields" hidden>
+        <div class="grid">
+          <label for="split-pct">Give now (%)
+            <input id="split-pct" type="number" inputmode="numeric" min="10" max="90" step="5" value="60">
+          </label>
+          <label for="split-min">Give the rest after (min)
+            <input id="split-min" type="number" inputmode="numeric" min="5" max="240" step="5" value="60">
+          </label>
+        </div>
+        <label class="check" for="split-remind"><input id="split-remind" type="checkbox" checked> Remind me to give the rest</label>
+        <button class="btn" id="notif-btn" type="button" hidden>Allow notifications</button>
+        <p class="note" id="notif-note"></p>
+      </div>
+      <p class="note" id="split-note"></p>
+    </div>
+    <table>
+      <tbody>
+        <tr><td>Meal<small id="meal-d"></small></td><td id="meal">0.00</td></tr>
+        <tr><td>Correction<small id="corr-d"></small></td><td id="corr">0.00</td></tr>
+        <tr><td>Insulin on board<small id="iob-d">Decays over action time</small></td><td id="iob-o">0.00</td></tr>
+        <tr><td>Before rounding</td><td id="raw">0.00</td></tr>
+        <tr><td>Other method<small id="other-d"></small></td><td id="other">0.0</td></tr>
+      </tbody>
+    </table>
+    <div class="alerts" id="alerts"></div>
+    <div class="actions"><button class="btn" id="log-now" type="button">I took this dose: log it now</button></div>
+  </section>
+
+  <section class="card" aria-labelledby="h-log">
+    <h2 id="h-log">Dose log</h2>
+    <table id="log"><tbody></tbody></table>
+    <p class="note" id="log-empty">No doses logged today.</p>
+    <div class="grid" style="margin-top:12px">
+      <label for="ml-u">Add past dose (U)
+        <input id="ml-u" type="number" inputmode="decimal" min="0" step="any" placeholder="e.g. 4">
+      </label>
+      <label for="ml-c">Carbs eaten (g)
+        <input id="ml-c" type="number" inputmode="decimal" min="0" step="any" placeholder="optional">
+      </label>
+      <label for="ml-g">Glucose at the time <span id="ml-g-u">(mg/dL)</span>
+        <input id="ml-g" type="number" inputmode="decimal" min="0" step="any" placeholder="optional">
+      </label>
+      <label for="ml-t">Time given
+        <input id="ml-t" type="time">
+      </label>
+    </div>
+    <div class="actions">
+      <button class="btn" id="ml-add" type="button">Add to log</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <details id="settings" open>
+      <summary>Your settings</summary>
+      <div class="grid">
+        <label for="icr">Carb ratio (g per 1 U)
+          <input id="icr" type="number" inputmode="decimal" min="0" step="any" value="10">
+        </label>
+        <label for="isf">Correction factor <span id="isf-u">(mg/dL per 1 U)</span>
+          <input id="isf" type="number" inputmode="decimal" min="0" step="any" value="50">
+        </label>
+        <label for="target">Target glucose <span id="t-u">(mg/dL)</span>
+          <input id="target" type="number" inputmode="decimal" min="0" step="any" value="110">
+        </label>
+        <label for="maxb">Max single bolus (U)
+          <input id="maxb" type="number" inputmode="decimal" min="0" step="any" value="15">
+        </label>
+        <label for="step">Round to
+          <select id="step">
+            <option value="0.05">0.05 U</option>
+            <option value="0.1">0.1 U</option>
+            <option value="0.5">0.5 U</option>
+            <option value="1" selected>1 U</option>
+          </select>
+        </label>
+        <label for="dia">Insulin action time (hours)
+          <input id="dia" type="number" inputmode="decimal" min="1" max="8" step="0.25" value="3">
+        </label>
+        <label for="curve">Decay shape
+          <select id="curve">
+            <option value="curve" selected>Curved (peak near 40% of action time)</option>
+            <option value="linear">Linear</option>
+          </select>
+        </label>
+        <label for="iobmode">Insulin on board reduces
+          <select id="iobmode">
+            <option value="total" selected>The whole dose (meal + correction)</option>
+            <option value="corr">The correction only</option>
+          </select>
+        </label>
+        <label for="low">Low glucose limit <span id="l-u">(mg/dL)</span>
+          <input id="low" type="number" inputmode="decimal" min="0" step="any" value="70">
+        </label>
+      </div>
+      <div class="actions">
+        <button class="btn" id="reset" type="button">Reset to example values</button>
+      </div>
+      <p class="note" style="margin-top:12px">Values shown are examples. Enter the settings your care team gave you. Settings are saved in this browser only.</p>
+    </details>
+  </section>
+
+  <p class="note">Meal = carbs ÷ carb ratio. Correction = (glucose − target) ÷ correction factor. Dose = meal + correction − insulin on board (off the whole dose or the correction only, per your setting), never below 0, rounded to your step. This tool does not replace medical advice. Confirm every dose against your own judgment and your care team's instructions.</p>
+</main>
+
+<main id="book" hidden>
+  <header>
+    <h1>Log book</h1>
+    <button class="btn" id="close-book" type="button">Back</button>
+  </header>
+  <section class="card">
+    <p class="note" id="book-count"></p>
+    <div class="actions">
+      <button class="btn" id="book-copy" type="button">Copy as text</button>
+      <button class="btn" id="book-wipe" type="button">Delete all entries</button>
+    </div>
+    <p class="note" id="book-status" role="status" style="margin-top:10px"></p>
+    <textarea id="book-text" rows="8" readonly hidden aria-label="Log book as text"></textarea>
+    <p class="note" style="margin-top:10px">Entries are saved on this phone only. Copy them as text to keep a backup elsewhere. Clearing Safari website data deletes them.</p>
+  </section>
+  <div id="book-list"></div>
+</main>
+
+<div id="due-modal" class="modal" role="alertdialog" aria-modal="true" aria-labelledby="due-h" hidden>
+  <div class="modal-box">
+    <h2 id="due-h">Time for the rest of your dose</h2>
+    <div class="dose"><span class="n" id="due-u"></span></div>
+    <p class="note">Check your glucose before giving it.</p>
+    <div class="actions">
+      <button class="btn" id="due-take" type="button">I took it: log it</button>
+      <button class="btn" id="due-snooze" type="button">Snooze 10 min</button>
+      <button class="btn" id="due-close" type="button">Dismiss</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var K = 18.016;
+  var unit = 'mgdl';
+  var ids = ['bg','carbs','iob','icr','isf','target','maxb','step','low','dia','curve','iobmode'];
+  var doses = [];
+  var lastDose = 0;
+  var splitPlan = null;
+  var pending = [];
+  var adjT = 0; /* manual adjustment in tenths of a unit */
+  var el = {}; ids.forEach(function (i) { el[i] = document.getElementById(i); });
+  var DEFAULTS = {
+    mgdl: { bg:160, carbs:45, iob:0, icr:10, isf:50, target:110, maxb:15, step:'1', low:70, dia:3, curve:'curve', iobmode:'total' },
+    mmol: { bg:8.9, carbs:45, iob:0, icr:10, isf:2.8, target:6.1, maxb:15, step:'1', low:3.9, dia:3, curve:'curve', iobmode:'total' }
+  };
+  var glucoseFields = ['bg','isf','target','low'];
+
+  function num(id) { var v = parseFloat(el[id].value); return isFinite(v) ? v : NaN; }
+  function n2(x) { return String(Math.round(x * 100) / 100); }
+  function fmt(x, d) { return (Math.round(x * Math.pow(10, d)) / Math.pow(10, d)).toFixed(d); }
+  function stepDecimals(s) { return s < 0.1 ? 2 : (s < 1 ? 1 : 0) || (s % 1 ? 1 : 0); }
+
+  function save() {
+    try {
+      var o = { unit: unit };
+      ids.forEach(function (i) { o[i] = el[i].value; });
+      o.doses = doses; o.pending = pending;
+      o.splitOn = document.getElementById('split-on').checked;
+      o.splitPct = document.getElementById('split-pct').value;
+      o.splitMin = document.getElementById('split-min').value;
+      o.splitRemind = document.getElementById('split-remind').checked;
+      localStorage.setItem('bolus-calc-v1', JSON.stringify(o));
+    } catch (e) {}
+  }
+  function load() {
+    try {
+      var o = JSON.parse(localStorage.getItem('bolus-calc-v1') || 'null');
+      if (!o) return;
+      unit = o.unit === 'mmol' ? 'mmol' : 'mgdl';
+      ids.forEach(function (i) { if (o[i] !== undefined && o[i] !== null) el[i].value = o[i]; });
+      if (Array.isArray(o.doses)) doses = o.doses.filter(function (d) { return d && isFinite(d.u) && isFinite(d.t); });
+      if (Array.isArray(o.pending)) pending = o.pending.filter(function (d) { return d && isFinite(d.u) && isFinite(d.due); });
+      if (o.splitOn !== undefined) {
+        document.getElementById('split-on').checked = !!o.splitOn;
+        if (o.splitPct) document.getElementById('split-pct').value = o.splitPct;
+        if (o.splitMin) document.getElementById('split-min').value = o.splitMin;
+        document.getElementById('split-remind').checked = o.splitRemind !== false;
+      }
+    } catch (e) {}
+  }
+
+  function labels() {
+    var mm = unit === 'mmol';
+    var u = mm ? 'mmol/L' : 'mg/dL';
+    document.getElementById('bg-u').textContent = '(' + u + ')';
+    document.getElementById('t-u').textContent = '(' + u + ')';
+    document.getElementById('l-u').textContent = '(' + u + ')';
+    document.getElementById('isf-u').textContent = '(' + u + ' per 1 U)';
+    document.getElementById('u-mgdl').setAttribute('aria-pressed', String(!mm));
+    document.getElementById('u-mmol').setAttribute('aria-pressed', String(mm));
+    glucoseFields.forEach(function (i) { el[i].step = mm ? '0.1' : '1'; });
+  }
+
+  function setUnit(next) {
+    if (next === unit) return;
+    glucoseFields.forEach(function (i) {
+      var v = num(i);
+      if (!isFinite(v)) return;
+      el[i].value = next === 'mmol' ? fmt(v / K, 1) : String(Math.round(v * K));
+    });
+    unit = next; adjT = 0; labels(); save(); calc();
+  }
+
+  function alertHtml(kind, text) { return '<div class="alert ' + kind + '" role="alert">' + text + '</div>'; }
+
+  function calc() {
+    document.getElementById('split-fields').hidden = !document.getElementById('split-on').checked;
+    var mm = unit === 'mmol';
+    var d = mm ? 1 : 0;
+    var bg = num('bg'), carbs = num('carbs') || 0, iob = num('iob') || 0;
+    var icr = num('icr'), isf = num('isf'), target = num('target');
+    var maxb = num('maxb'), step = parseFloat(el.step.value), low = num('low');
+    var alerts = [];
+    var u = mm ? ' mmol/L' : ' mg/dL';
+
+    var missing = [];
+    if (!isFinite(icr) || icr <= 0) missing.push('carb ratio');
+    if (!isFinite(isf) || isf <= 0) missing.push('correction factor');
+    if (!isFinite(target) || target <= 0) missing.push('target');
+    if (!isFinite(bg) || bg <= 0) missing.push('current glucose');
+    if (missing.length) {
+      lastDose = 0;
+      document.getElementById('dose').textContent = '--';
+      ['meal','corr','iob-o','raw','other'].forEach(function (i) { document.getElementById(i).textContent = '--'; });
+      document.getElementById('meal-d').textContent = '';
+      document.getElementById('corr-d').textContent = '';
+      document.getElementById('alerts').innerHTML = alertHtml('warn', 'Enter a value above 0 for: ' + missing.join(', ') + '.');
+      return;
+    }
+    if (carbs < 0 || iob < 0) {
+      lastDose = 0;
+      document.getElementById('dose').textContent = '--';
+      document.getElementById('alerts').innerHTML = alertHtml('warn', 'Carbs and insulin on board cannot be negative.');
+      return;
+    }
+
+    var meal = carbs / icr;
+    var corr = (bg - target) / isf;
+    var mode = el.iobmode.value === 'corr' ? 'corr' : 'total';
+    function rawFor(m) {
+      if (m === 'corr') return meal + (corr > 0 ? Math.max(0, corr - iob) : corr);
+      return meal + corr - iob;
+    }
+    var raw = rawFor(mode);
+    var otherMode = mode === 'corr' ? 'total' : 'corr';
+    var otherRaw = rawFor(otherMode);
+    var iobApplied = mode === 'corr' ? (corr > 0 ? Math.min(corr, iob) : 0) : iob;
+    var total = Math.max(0, raw);
+    var rounded = Math.round(total / step) * step;
+    var dec = step >= 1 ? 0 : (step >= 0.1 ? 1 : 2);
+
+    var lowHit = isFinite(low) && bg < low;
+    var otherDose = lowHit ? 0 : Math.round(Math.max(0, otherRaw) / step) * step;
+    if (lowHit) {
+      rounded = 0;
+      alerts.push(alertHtml('crit', 'Glucose is below your low limit (' + fmt(low, d) + u + '). Treat the low first and recheck. No bolus suggested.'));
+    }
+    if (!lowHit && isFinite(maxb) && maxb > 0 && rounded > maxb) {
+      alerts.push(alertHtml('warn', 'Suggested dose is above your max single bolus (' + fmt(maxb, 1) + ' U). Check your inputs before dosing. Showing the capped dose.'));
+      rounded = Math.round(maxb / step) * step;
+    }
+    var highLimit = mm ? 13.9 : 250;
+    if (bg >= highLimit) {
+      alerts.push(alertHtml('warn', 'Glucose is high. Check ketones if you are unwell or this stays high, and follow your sick-day plan.'));
+    }
+    if (!lowHit && raw < 0 && (meal + corr) > 0) {
+      alerts.push(alertHtml('warn', 'Insulin on board covers the need, so no dose is suggested.'));
+    }
+    if (!lowHit && corr < 0 && carbs > 0 && bg < target) {
+      alerts.push(alertHtml('warn', 'Glucose is below target, so the correction reduces the meal dose. Many people skip this. Follow your care team\'s guidance.'));
+    }
+    if (rounded > 0 && carbs === 0 && corr > 0 && !lowHit) {
+      /* correction only: no extra alert */
+    }
+
+    var base = rounded;
+    adjT = Math.max(adjT, -Math.round(base * 10));
+    if (lowHit) adjT = 0;
+    var shown = Math.round((base + adjT / 10) * 10) / 10;
+    if (adjT !== 0) dec = Math.max(dec, 1);
+    if (adjT > 0 && isFinite(maxb) && maxb > 0 && shown > maxb) {
+      alerts.push(alertHtml('warn', 'Adjusted dose is above your max single bolus (' + fmt(maxb, 1) + ' U).'));
+    }
+    document.getElementById('adj-note').textContent = adjT !== 0 ? 'Adjusted ' + (adjT > 0 ? '+' : '') + fmt(adjT / 10, 1) + ' U from the suggested ' + fmt(base, dec) + ' U.' : '';
+    document.getElementById('dose-minus').disabled = shown <= 0;
+    document.getElementById('dose-plus').disabled = lowHit;
+    rounded = shown;
+    lastDose = rounded;
+    splitPlan = null;
+    var splitNote = '';
+    var remindOn = document.getElementById('split-remind').checked;
+    if (document.getElementById('split-on').checked && rounded > 0) {
+      var pct = Math.min(90, Math.max(10, parseFloat(document.getElementById('split-pct').value) || 60));
+      var smin = Math.min(240, Math.max(5, parseFloat(document.getElementById('split-min').value) || 60));
+      var nowPart = Math.round(rounded * pct / 100 / step) * step;
+      nowPart = Math.round(Math.min(rounded, Math.max(step, nowPart)) * 100) / 100;
+      var laterPart = Math.round((rounded - nowPart) * 100) / 100;
+      if (laterPart > 0) {
+        splitPlan = { now: nowPart, later: laterPart, min: smin };
+        lastDose = nowPart;
+        splitNote = 'Give ' + n2(nowPart) + ' U now, then ' + n2(laterPart) + ' U after ' + smin + ' min.';
+      } else {
+        splitNote = 'This dose is too small to split at your rounding step.';
+      }
+    }
+    document.getElementById('split-note').textContent = splitNote;
+    document.getElementById('log-now').textContent = splitPlan ? ('I took the first part: log it' + (remindOn ? ' and start the reminder' : '')) : 'I took this dose: log it now';
+    document.getElementById('dose').textContent = fmt(rounded, dec);
+    document.getElementById('meal').textContent = fmt(meal, 2);
+    document.getElementById('meal-d').textContent = fmt(carbs, 0) + ' g ÷ ' + fmt(icr, 1) + ' g/U';
+    document.getElementById('corr').textContent = (corr > 0 ? '+' : '') + fmt(corr, 2);
+    document.getElementById('corr-d').textContent = '(' + fmt(bg, d) + ' − ' + fmt(target, d) + ') ÷ ' + fmt(isf, d === 0 ? 0 : 1);
+    document.getElementById('iob-o').textContent = '−' + fmt(iobApplied, 2);
+    document.getElementById('iob-d').textContent = mode === 'corr' ? 'Taken off the correction only' : 'Taken off the whole dose';
+    document.getElementById('other').textContent = fmt(otherDose, dec) + ' U';
+    document.getElementById('other-d').textContent = otherMode === 'corr' ? 'IOB off correction only' : 'IOB off whole dose';
+    document.getElementById('raw').textContent = fmt(raw, 2);
+    document.getElementById('alerts').innerHTML = alerts.join('');
+  }
+
+
+  /* Fraction of a dose still active after t minutes, over total minutes D. */
+  function remaining(t, D, shape) {
+    if (t <= 0) return 1;
+    if (t >= D) return 0;
+    if (shape === 'linear') return 1 - t / D;
+    var peak = D * 5 / 12; /* 75 min for 3 h */
+    var cum = t <= peak ? (t * t) / (peak * D) : 1 - ((D - t) * (D - t)) / (D * (D - peak));
+    return 1 - cum;
+  }
+  function computeIob() {
+    var D = (num('dia') || 3) * 60, now = Date.now(), sum = 0;
+    doses.forEach(function (d) { sum += d.u * remaining((now - d.t) / 60000, D, el.curve.value); });
+    return sum;
+  }
+  var mlTouched = false, mcTouched = false, mgTouched = false;
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function clock(ms) {
+    var d = new Date(ms), t = new Date();
+    var txt = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return d.toDateString() === t.toDateString() ? txt : 'yesterday ' + txt;
+  }
+  function nowHHMM() { var n = new Date(); return pad(n.getHours()) + ':' + pad(n.getMinutes()); }
+  function renderLog() {
+    var D = (num('dia') || 3) * 60, now = Date.now(), tb = document.querySelector('#log tbody');
+    tb.innerHTML = '';
+    var midnight = new Date(); midnight.setHours(0, 0, 0, 0);
+    var recent = doses.filter(function (d) { return d.t >= midnight.getTime(); });
+    recent.sort(function (a, b) { return b.t - a.t; }).forEach(function (d) {
+      var mins = Math.floor((now - d.t) / 60000);
+      var left = d.u * remaining(mins, D, el.curve.value);
+      var tr = document.createElement('tr');
+      var c1 = document.createElement('td');
+      c1.textContent = fmt(d.u, 2) + ' U at ' + clock(d.t);
+      var sm = document.createElement('small');
+      sm.textContent = Math.floor(mins / 60) + ' h ' + (mins % 60) + ' min ago, ' + (d.sp ? 'split part ' + d.sp + ', ' : '') + (d.c > 0 ? fmt(d.c, 0) + ' g carbs, ' : '') + (d.g > 0 ? 'BG ' + fmt(d.g, d.gu === 'mmol' ? 1 : 0) + (d.gu === 'mmol' ? ' mmol/L' : ' mg/dL') + ', ' : '') + (left > 0 ? fmt(left, 2) + ' U active' : 'no longer active');
+      c1.appendChild(sm);
+      var c2 = document.createElement('td');
+      var b = document.createElement('button');
+      b.className = 'btn'; b.type = 'button'; b.textContent = 'Remove';
+      b.setAttribute('aria-label', 'Remove ' + fmt(d.u, 2) + ' U dose');
+      b.addEventListener('click', function () { doses = doses.filter(function (x) { return x !== d; }); save(); tick(); });
+      c2.appendChild(b);
+      tr.appendChild(c1); tr.appendChild(c2); tb.appendChild(tr);
+    });
+    document.getElementById('log-empty').style.display = recent.length ? 'none' : '';
+  }
+  function tick() {
+    var v = computeIob();
+    el.iob.value = fmt(v, 2);
+    var mt = document.getElementById('ml-t');
+    if (!mlTouched) mt.value = nowHHMM();
+    var mc = document.getElementById('ml-c');
+    if (!mcTouched) mc.value = num('carbs') > 0 ? el.carbs.value : '';
+    var mg = document.getElementById('ml-g');
+    if (!mgTouched) mg.value = num('bg') > 0 ? el.bg.value : '';
+    document.getElementById('ml-g-u').textContent = unit === 'mmol' ? '(mmol/L)' : '(mg/dL)';
+    renderLog();
+    renderPending();
+    calc();
+    checkDue();
+  }
+
+  function reset() {
+    var D = DEFAULTS[unit];
+    ids.forEach(function (i) { el[i].value = D[i]; });
+    save(); tick();
+  }
+
+  load(); labels();
+  ids.forEach(function (i) {
+    el[i].addEventListener('input', function () { adjT = 0; save(); tick(); });
+    el[i].addEventListener('change', function () { adjT = 0; save(); tick(); });
+  });
+  document.getElementById('u-mgdl').addEventListener('click', function () { setUnit('mgdl'); });
+  document.getElementById('u-mmol').addEventListener('click', function () { setUnit('mmol'); });
+  document.getElementById('dose-plus').addEventListener('click', function () { adjT += 1; calc(); });
+  document.getElementById('dose-minus').addEventListener('click', function () { adjT -= 1; calc(); });
+  document.getElementById('reset').addEventListener('click', reset);
+  document.getElementById('log-now').addEventListener('click', function () {
+    if (lastDose > 0) {
+      var entry = { u: lastDose, t: Date.now(), c: num('carbs') || 0, g: num('bg') > 0 ? num('bg') : 0, gu: unit };
+      if (splitPlan) {
+        entry.sp = 1;
+        if (document.getElementById('split-remind').checked) pending.push({ u: splitPlan.later, due: Date.now() + splitPlan.min * 60000 });
+      }
+      doses.push(entry); el.carbs.value = 0; adjT = 0; save(); tick();
+    }
+  });
+  document.getElementById('ml-t').addEventListener('input', function () { mlTouched = true; });
+  document.getElementById('ml-c').addEventListener('input', function () { mcTouched = true; });
+  document.getElementById('ml-g').addEventListener('input', function () { mgTouched = true; });
+  document.getElementById('ml-add').addEventListener('click', function () {
+    var u = parseFloat(document.getElementById('ml-u').value);
+    var tv = document.getElementById('ml-t').value;
+    if (!isFinite(u) || u <= 0 || !/^\d{1,2}:\d{2}$/.test(tv)) return;
+    var hm = tv.split(':'), when = new Date();
+    when.setHours(+hm[0], +hm[1], 0, 0);
+    if (when.getTime() > Date.now() + 60000) when.setDate(when.getDate() - 1);
+    var c = parseFloat(document.getElementById('ml-c').value);
+    var g = parseFloat(document.getElementById('ml-g').value);
+    doses.push({ u: u, t: when.getTime(), c: isFinite(c) && c > 0 ? c : 0, g: isFinite(g) && g > 0 ? g : 0, gu: unit });
+    document.getElementById('ml-u').value = ''; document.getElementById('ml-c').value = ''; mlTouched = false; mcTouched = false; mgTouched = false;
+    save(); tick();
+  });
+
+
+  /* ---------- Remaining (split) doses ---------- */
+  function icsStamp(ms) { return new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, ''); }
+  function openCalendar(p) {
+    var ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Bolus Calculator//EN', 'BEGIN:VEVENT',
+      'UID:' + p.due + '-bolus@local', 'DTSTAMP:' + icsStamp(Date.now()), 'DTSTART:' + icsStamp(p.due), 'DTEND:' + icsStamp(p.due + 300000),
+      'SUMMARY:Remaining insulin dose ' + n2(p.u) + ' U', 'DESCRIPTION:Check glucose first.',
+      'BEGIN:VALARM', 'TRIGGER:PT0M', 'ACTION:DISPLAY', 'DESCRIPTION:Remaining insulin dose ' + n2(p.u) + ' U', 'END:VALARM',
+      'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    try { window.location.href = 'data:text/calendar;charset=utf-8,' + encodeURIComponent(ics); } catch (e) {}
+  }
+  function mkBtn(text, fn) { var b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = text; b.addEventListener('click', fn); return b; }
+  function renderPending() {
+    if (dueShown && pending.indexOf(dueShown) < 0) hideDue();
+    var card = document.getElementById('pending'), box = document.getElementById('pend-list');
+    box.innerHTML = '';
+    card.hidden = !pending.length;
+    var now = Date.now(), anyDue = false;
+    pending.slice().sort(function (a, b) { return a.due - b.due; }).forEach(function (p) {
+      var diff = Math.round((p.due - now) / 60000);
+      var row = document.createElement('div'); row.className = 'pend-row';
+      var info = document.createElement('div');
+      var big = document.createElement('strong'); big.textContent = n2(p.u) + ' U';
+      var when = document.createElement('div'); when.className = 'note';
+      if (diff > 0) when.textContent = 'Due ' + timeLabel(p.due) + ', in ' + (diff >= 60 ? Math.floor(diff / 60) + ' h ' + (diff % 60) + ' min' : diff + ' min');
+      else { when.textContent = 'Due now. Planned for ' + timeLabel(p.due) + (diff < 0 ? ', ' + (-diff) + ' min ago' : ''); anyDue = true; }
+      info.appendChild(big); info.appendChild(when);
+      var btns = document.createElement('div'); btns.className = 'pend-btns';
+      btns.appendChild(mkBtn('I took it: log it', function () { takePending(p); }));
+      btns.appendChild(mkBtn('Add to Calendar', function () { openCalendar(p); }));
+      btns.appendChild(mkBtn('Cancel', function () { pending = pending.filter(function (x) { return x !== p; }); save(); tick(); }));
+      row.appendChild(info); row.appendChild(btns); box.appendChild(row);
+    });
+    card.classList.toggle('due', anyDue);
+  }
+  ['split-on', 'split-pct', 'split-min', 'split-remind'].forEach(function (id) {
+    var e = document.getElementById(id);
+    e.addEventListener('input', function () { save(); calc(); });
+    e.addEventListener('change', function () { save(); calc(); });
+  });
+
+
+  /* ---------- Due pop-up ---------- */
+  var dueShown = null;
+  function takePending(p) {
+    doses.push({ u: p.u, t: Date.now(), c: 0, g: 0, gu: unit, sp: 2 });
+    pending = pending.filter(function (x) { return x !== p; }); save(); tick();
+  }
+  function showDue(p) {
+    dueShown = p;
+    document.getElementById('due-u').textContent = n2(p.u) + ' U';
+    document.getElementById('due-modal').hidden = false;
+    try { document.getElementById('due-take').focus(); } catch (e) {}
+  }
+  function hideDue() { document.getElementById('due-modal').hidden = true; dueShown = null; }
+  function beep() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext, c = new AC();
+      [0, 0.35, 0.7].forEach(function (t) {
+        var o = c.createOscillator(), g = c.createGain();
+        o.frequency.value = 880; g.gain.value = 0.15; o.connect(g); g.connect(c.destination);
+        o.start(c.currentTime + t); o.stop(c.currentTime + t + 0.2);
+      });
+    } catch (e) {}
+  }
+  function sysNotify(p) {
+    try {
+      if (!('Notification' in window) || Notification.permission !== 'granted') return;
+      var opts = { body: n2(p.u) + ' U is due. Check your glucose first.', tag: 'bolus-due', requireInteraction: true };
+      if ('serviceWorker' in navigator) navigator.serviceWorker.ready.then(function (reg) { reg.showNotification('Remaining insulin dose', opts); }).catch(function () {});
+      else new Notification('Remaining insulin dose', opts);
+    } catch (e) {}
+  }
+  function checkDue() {
+    if (dueShown) return;
+    var now = Date.now();
+    for (var i = 0; i < pending.length; i++) {
+      var p = pending[i];
+      if (p.due <= now && !p.notified) {
+        p.notified = true; save();
+        showDue(p);
+        if (document.hidden) sysNotify(p); else { beep(); try { if (navigator.vibrate) navigator.vibrate([300, 150, 300]); } catch (e) {} }
+        return;
+      }
+    }
+  }
+  function updateNotifUi() {
+    var b = document.getElementById('notif-btn'), n = document.getElementById('notif-note');
+    if (!('Notification' in window)) { b.hidden = true; n.textContent = 'System notifications need the home-screen app on iPhone. The pop-up still shows while the app is open.'; return; }
+    if (Notification.permission === 'default') { b.hidden = false; n.textContent = ''; }
+    else if (Notification.permission === 'granted') { b.hidden = true; n.textContent = 'Notifications are on. They only fire while the app is running, so keep it open or add the calendar alert too.'; }
+    else { b.hidden = true; n.textContent = 'Notifications are blocked. Allow them in iPhone Settings.'; }
+  }
+  document.getElementById('notif-btn').addEventListener('click', function () {
+    try { var r = Notification.requestPermission(updateNotifUi); if (r && r.then) r.then(updateNotifUi); } catch (e) {}
+  });
+  document.getElementById('due-take').addEventListener('click', function () { if (dueShown) takePending(dueShown); hideDue(); });
+  document.getElementById('due-snooze').addEventListener('click', function () {
+    if (dueShown) { dueShown.due = Date.now() + 600000; dueShown.notified = false; save(); }
+    hideDue(); renderPending();
+  });
+  document.getElementById('due-close').addEventListener('click', hideDue);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) tick(); });
+  updateNotifUi();
+
+  /* ---------- Log book ---------- */
+  var wipeArmed = false, wipeTimer = null, delArmed = null;
+  function gluTxt(d) { return d.g > 0 ? 'BG ' + fmt(d.g, d.gu === 'mmol' ? 1 : 0) + (d.gu === 'mmol' ? ' mmol/L' : ' mg/dL') : ''; }
+  function entryParts(d) {
+    var p = [];
+    if (d.sp) p.push('split part ' + d.sp);
+    if (d.c > 0) p.push(fmt(d.c, 0) + ' g carbs');
+    var g = gluTxt(d); if (g) p.push(g);
+    return p;
+  }
+  function dayLabel(t) { return new Date(t).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric' }); }
+  function timeLabel(t) { return new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
+  function renderBook() {
+    var list = document.getElementById('book-list');
+    list.innerHTML = '';
+    var sorted = doses.slice().sort(function (a, b) { return b.t - a.t; });
+    document.getElementById('book-count').textContent = sorted.length ? sorted.length + (sorted.length === 1 ? ' entry' : ' entries') + ', newest first.' : 'No entries yet. Doses you log appear here.';
+    var groups = [], map = {};
+    sorted.forEach(function (d) {
+      var k = dayLabel(d.t);
+      if (!map[k]) { map[k] = { label: k, items: [], total: 0 }; groups.push(map[k]); }
+      map[k].items.push(d); map[k].total += d.u;
+    });
+    groups.forEach(function (g) {
+      var card = document.createElement('section'); card.className = 'card';
+      var h = document.createElement('h2'); h.textContent = g.label + ' · ' + fmt(g.total, 2) + ' U total';
+      card.appendChild(h);
+      var tbl = document.createElement('table'); tbl.style.marginTop = '0';
+      var tb = document.createElement('tbody'); tbl.appendChild(tb);
+      g.items.forEach(function (d) {
+        var tr = document.createElement('tr');
+        var c1 = document.createElement('td');
+        c1.textContent = timeLabel(d.t) + ', ' + fmt(d.u, 2) + ' U';
+        var parts = entryParts(d);
+        if (parts.length) { var sm = document.createElement('small'); sm.textContent = parts.join(', '); c1.appendChild(sm); }
+        var c2 = document.createElement('td');
+        var b = document.createElement('button'); b.type = 'button'; b.className = 'btn' + (delArmed === d ? ' armed' : '');
+        b.textContent = delArmed === d ? 'Tap to confirm' : 'Delete';
+        b.setAttribute('aria-label', 'Delete ' + fmt(d.u, 2) + ' U entry at ' + timeLabel(d.t));
+        b.addEventListener('click', function () {
+          if (delArmed === d) { doses = doses.filter(function (x) { return x !== d; }); delArmed = null; save(); tick(); }
+          else { delArmed = d; }
+          renderBook();
+        });
+        c2.appendChild(b); tr.appendChild(c1); tr.appendChild(c2); tb.appendChild(tr);
+      });
+      card.appendChild(tbl); list.appendChild(card);
+    });
+  }
+  function bookText() {
+    return doses.slice().sort(function (a, b) { return b.t - a.t; }).map(function (d) {
+      var when = new Date(d.t).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+      return [when, fmt(d.u, 2) + ' U'].concat(entryParts(d)).join(' | ');
+    }).join('\n');
+  }
+  function openBook() { document.getElementById('app').hidden = true; document.getElementById('book').hidden = false; renderBook(); window.scrollTo(0, 0); }
+  function closeBook() { document.getElementById('book').hidden = true; document.getElementById('app').hidden = false; delArmed = null; window.scrollTo(0, 0); }
+  document.getElementById('open-book').addEventListener('click', openBook);
+  document.getElementById('close-book').addEventListener('click', closeBook);
+  document.getElementById('book-copy').addEventListener('click', function () {
+    var txt = bookText(), st = document.getElementById('book-status'), ta = document.getElementById('book-text');
+    if (!txt) { st.textContent = 'Nothing to copy yet.'; return; }
+    function fallback() { ta.hidden = false; ta.value = txt; ta.focus(); ta.select(); st.textContent = 'Copy blocked here. Text is selected below: press and hold, then tap Copy.'; }
+    try {
+      navigator.clipboard.writeText(txt).then(function () { ta.hidden = true; st.textContent = 'Copied ' + doses.length + ' entries.'; }, fallback);
+    } catch (e) { fallback(); }
+  });
+  document.getElementById('book-wipe').addEventListener('click', function () {
+    var b = document.getElementById('book-wipe');
+    if (!doses.length) return;
+    if (!wipeArmed) {
+      wipeArmed = true; b.textContent = 'Tap again to delete all'; b.classList.add('armed');
+      wipeTimer = setTimeout(function () { wipeArmed = false; b.textContent = 'Delete all entries'; b.classList.remove('armed'); }, 5000);
+    } else {
+      clearTimeout(wipeTimer); wipeArmed = false; b.textContent = 'Delete all entries'; b.classList.remove('armed');
+      doses = []; save(); tick(); renderBook();
+    }
+  });
+  setInterval(tick, 30000);
+  setInterval(checkDue, 10000);
+  tick();
+})();
+</script>
+<script>
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+}
+</script>
+</body>
+</html>
